@@ -2,11 +2,30 @@ import math
 import torch
 from datasets import load_dataset
 
+from lm_eval import simple_evaluate
+from lm_eval.models.huggingface import HFLM
+
+TASKS = ["arc_easy", "arc_challenge", "boolq", "piqa", "social_iqa","hellaswag", "openbookqa", "winogrande"]
+
+def zero_shot(model, tokenizer, tasks=TASKS, limit=None, batch_size=16):
+    lm = HFLM(pretrained=model, tokenizer=tokenizer, batch_size=batch_size, device="mps")
+    res = simple_evaluate(model=lm, tasks=tasks, limit=limit)
+
+    scores = {}
+    for t in tasks:
+        r = res["results"][t]
+        scores[t] = r.get("acc_norm,none", r.get("acc,none"))   
+
+    #print(scores)
+    scores["avg"] = sum(scores.values())/len(tasks)
+
+    return scores
+
 @torch.no_grad()
 def perplexity(model, tokenizer, seq_len=2048, max_chunks=None):
     device = next(model.parameters()).device
     texts = load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split="test")["text"]
-    ids = tokenizer("\n\n".join(texts), return_tensors="pt", add_special_tokens=False).input_ids[0]
+    ids = tokenizer("\n\n".join(texts), return_tensors = "pt", add_special_tokens=False).input_ids[0]
 
     n_chunks = ids.numel() // seq_len       
     if max_chunks is not None:
@@ -22,3 +41,5 @@ def perplexity(model, tokenizer, seq_len=2048, max_chunks=None):
         losses.append(out.loss.float().item())
         
     return math.exp(sum(losses) / len(losses))
+
+
