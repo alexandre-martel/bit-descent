@@ -11,6 +11,8 @@ dependencies = [
     "accelerate>=1.16.0",
     "datasets>=5.2.0",
     "lm-eval>=0.4.13",
+    "protobuf>=7.37.1",
+    "sentencepiece>=0.2.3",
     "torch>=2.16.0",
     "transformers>=5.27.1",
 ]
