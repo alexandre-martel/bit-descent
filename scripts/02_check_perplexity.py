@@ -17,4 +17,7 @@ model.eval()
 
 loss = perplexity(model, tokenizer, seq_len=2048, max_chunks=5)
 
-print(f"Perplexity loss {loss:.2f}")
+loss2 = perplexity(model, tokenizer, seq_len=1024, max_chunks=5)
+
+print(f"Perplexity loss (seq_len=2048) {loss:.2f}")
+print(f"Perplexity loss (seq_len=1024) {loss2:.2f}")

@@ -6,7 +6,7 @@ from datasets import load_dataset
 def perplexity(model, tokenizer, seq_len=2048, max_chunks=None):
     device = next(model.parameters()).device
     texts = load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split="test")["text"]
-    ids = tokenizer("\n\n".join(texts), return_tensors="pt", add_special_tokens=False).imput_ids[0]
+    ids = tokenizer("\n\n".join(texts), return_tensors="pt", add_special_tokens=False).input_ids[0]
 
     n_chunks = ids.numel() // seq_len       
     if max_chunks is not None:

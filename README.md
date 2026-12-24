@@ -13,4 +13,6 @@ Progressive bit-width and rank reduction for 1-bit and sub-1-bit quantization of
 - num_key_value_heads : 3
 - params : 143.1 M
 
+## Choices for the evaluation
 
+- seq_len = 2048 (tested in scripts/02_check_perplexity.py)
