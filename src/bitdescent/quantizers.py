@@ -10,4 +10,14 @@ def quantize_1bit(W):
 
 
 def quantize_seq(W, bits):
-    pass
+    """SEQ Quantization, here the alpha by line is max(abs(W)) of the line
+    the different level become then : alpha * (j + 0.5) /k for j between -k and k-1"""
+
+    k = 2 ** (bits - 1)
+    alpha = W.abs().amax(dim=-1, keepdim=True).clamp(min=1e-8) 
+
+    x = W / alpha * k - 0.5
+
+    q = torch.round(x).clamp(-k, k-1)
+
+    return alpha * (q + 0.5) / k
