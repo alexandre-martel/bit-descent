@@ -13,15 +13,21 @@ p.add_argument("--seq-len", type=int, default=1024)
 p.add_argument("--add-bos", action="store_true")
 p.add_argument("--limit", type=int, default=None)      
 p.add_argument("--no-zeroshot", action="store_true")
-p.add_argument("--direct-bits", type=int, default=None) 
+p.add_argument("--direct-bits", type=int, default=None)
+p.add_argument("--qat-bits", type=int, default=None) 
 args = p.parse_args()
 
 dtype = torch.float32 if args.dtype == "fp32" else torch.bfloat16
 model, tokenizer = load_model_and_tokenizer(args.model, dtype=dtype)
 
+if args.qat_bits is not None:
+    from bitdescent.modeling import quantize_model
+    quantize_model(model, args.qat_bits)
+    
 if args.direct_bits is not None:
     from bitdescent.modeling import quantize_model_direct
     quantize_model_direct(model, args.direct_bits)
+
 
 row = {"run": args.run, "model": args.model, "bits": args.bits, "method": args.method, "seq_len": args.seq_len, "add_bos": args.add_bos, "dtype": args.dtype}
 row["ppl_wikitext2"] = perplexity(model, tokenizer, seq_len=args.seq_len, add_bos=args.add_bos)

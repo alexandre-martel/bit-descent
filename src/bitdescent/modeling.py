@@ -1,7 +1,8 @@
 import torch
 import torch.nn as nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
-from bitdescent.quantizers import quantize_1bit, quantize_seq
+from bitdescent.quantizers import quantize_1bit, quantize_seq,QuantLinear
+
 
 def get_device():
     return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
@@ -35,3 +36,25 @@ def quantize_model_direct(model, bits):
 
     return model
 
+def quantize_model(model, bits):
+    """Replace every Linear (except lm_head) with a QuantLinear"""
+    
+    targets = [(name, m) for name, m in model.named_modules() if isinstance(m, torch.nn.Linear) and not isinstance(m, QuantLinear) and "lm_head" not in name]
+
+    for name, lin in targets:
+  
+        parent_name, _, child_name = name.rpartition(".")
+        parent = model.get_submodule(parent_name)
+
+        q = QuantLinear(lin.in_features, lin.out_features, bits, bias=lin.bias is not None, device=lin.weight.device, dtype=lin.weight.dtype)
+        
+        with torch.no_grad():
+            q.weight.copy_(lin.weight)
+            if lin.bias is not None:
+                q.bias.copy_(lin.bias)
+
+        q.init_alpha()
+
+        setattr(parent, child_name, q)
+    print(f"{len(targets)} layers replaced by QuantLinear ({bits} bits)")
+    return model

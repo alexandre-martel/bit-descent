@@ -44,4 +44,4 @@ for i in range(3):
 #uv run python scripts/eval.py --run meta_1bit --method meta --bits 1 --model facebook/MobileLLM-ParetoQ-125M-1-bit --seq-len 2048
 #uv run python scripts/eval.py --run meta_2bit --method meta --bits 2 --model facebook/MobileLLM-ParetoQ-125M-2-bit --seq-len 2048
 
-# to test their model
+# to test their model trained wioth full ParetoQ

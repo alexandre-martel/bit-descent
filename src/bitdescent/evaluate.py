@@ -32,6 +32,7 @@ def zero_shot(model, tokenizer, tasks=TASKS, limit=None, batch_size=16, metric="
 
 @torch.no_grad()
 def perplexity(model, tokenizer, seq_len=2048, max_chunks=None, add_bos=False):
+
     device = next(model.parameters()).device
     texts = load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split="test")["text"]
     ids = tokenizer("\n\n".join(texts), return_tensors="pt", add_special_tokens=False).input_ids[0]
@@ -44,7 +45,9 @@ def perplexity(model, tokenizer, seq_len=2048, max_chunks=None, add_bos=False):
     bos = torch.tensor([tokenizer.bos_token_id])
     losses = []
     for i in range(n_chunks):
+
         body = ids[i * stride:(i + 1) * stride]
+
         chunk = torch.cat([bos, body]) if add_bos else body
         chunk = chunk.unsqueeze(0).to(device)          
         out = model(chunk, labels=chunk)
@@ -53,10 +56,13 @@ def perplexity(model, tokenizer, seq_len=2048, max_chunks=None, add_bos=False):
     return math.exp(sum(losses) / len(losses))
 
 def save_results(row, path="results/results.csv"):
+
     row = {"date": datetime.datetime.now().isoformat(timespec="seconds"), **row}
+    
     path = Path(path)
     path.parent.mkdir(exist_ok=True)
     is_new = not path.exists()
+    
     with path.open("a", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=COLUMNS, extrasaction="ignore")
         if is_new:
