@@ -1,0 +1,11 @@
+run_name: smoke_paretoq_1bit
+model: facebook/MobileLLM-ParetoQ-125M-BF16
+bits: 1
+data_path: data/fineweb_edu_20M.npy
+seq_len: 2048
+batch_size: 4
+grad_accum: 4          
+lr: 2.0e-5             
+max_steps: 50
+logging_steps: 5
+seed: 0
