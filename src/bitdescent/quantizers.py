@@ -5,5 +5,9 @@ def quantize_1bit(W):
     quantized matrix where every line i become alpha_i * sign(W[i])"""
 
     alpha = torch.mean(W.abs(), dim=-1, keepdim=True)
+    s = torch.where(W >= 0, 1.0, -1.0)
+    return alpha * s
 
-    s = torch.where(alpha >= 0, 1, -1)
+
+def quantize_seq(W, bits):
+    pass
