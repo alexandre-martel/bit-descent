@@ -51,3 +51,18 @@ def seq_ste(W, alpha, bits):
     z_ste = q + (z - z.detach()) * mask
 
     return alpha * (q + 0.5) / k
+
+class QuantLinear(torch.nn.Linear):
+
+    def __init__(self, in_features, out_features, bits, bias=False, device=None, dtype=None):
+        super().__init__(in_features, out_features, bias=bias, device=device, dtype=dtype)
+        
+        self.bits = bits
+        self.alpha = torch.nn.Parameter(torch.ones(out_features, 1, device=device, dtype=torch.float32))
+
+    @torch.no_grad()
+    def init_alpha(self):
+        W = self.weight.float()
+    
+        a = torch.mean(W.abs(dim=0), keepdim=True) if self.bits ==1 else torch.amax(W.abs(dim=0), keepdim=True) 
+        self.alpha.copy_(a)
