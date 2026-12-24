@@ -58,3 +58,27 @@ def quantize_model(model, bits):
         setattr(parent, child_name, q)
     print(f"{len(targets)} layers replaced by QuantLinear ({bits} bits)")
     return model
+
+
+@torch.no_grad()
+def export_quantized(model):
+    """Repace by the quantized weights and save"""
+
+    targets = [(name, m) for name, m in model.named_modules() if isinstance(m, QuantLinear)]
+
+    for name, qin in targets:
+      
+        parent_name, _, child_name = name.rpartition(".")
+        parent = model.get_submodule(parent_name)
+
+        l = nn.Linear(qin.in_features, qin.out_features, bias=qin.bias is not None, device=qin.weight.device, dtype=qin.weight.dtype)
+        
+        with torch.no_grad():
+            l.weight.copy_(qin.weight)
+            if qin.bias is not None:
+                l.bias.copy_(qin.bias)
+
+        setattr(parent, child_name, l)
+    print(f"{len(targets)} layers replaced by quantized nn.Linears")
+    return model
+    
