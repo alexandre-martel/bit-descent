@@ -12,13 +12,18 @@ def zero_shot(model, tokenizer, tasks=TASKS, limit=None, batch_size=16):
     res = simple_evaluate(model=lm, tasks=tasks, limit=limit)
 
     scores = {}
+    main = []                                         
     for t in tasks:
         r = res["results"][t]
-        scores[t] = r.get("acc_norm,none", r.get("acc,none"))   
+        acc = r.get("acc,none")
+        acc_norm = r.get("acc_norm,none")             
+        scores[f"{t}_acc"] = acc
+        scores[f"{t}_acc_norm"] = acc_norm
+        chosen = acc_norm if (metric == "acc_norm" and acc_norm is not None) else acc
+        scores[t] = chosen
+        main.append(chosen)
 
-    #print(scores)
-    scores["avg"] = sum(scores.values())/len(tasks)
-
+    scores["avg"] = sum(main) / len(main)             
     return scores
 
 @torch.no_grad()
