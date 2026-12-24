@@ -1,3 +1,11 @@
+# Data
+
+checkpoints/
+data/
+*.safetensors
+runs/
+.venv/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
