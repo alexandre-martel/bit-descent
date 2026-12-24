@@ -49,8 +49,7 @@ def seq_ste(W, alpha, bits):
     mask = ((z >= -k - 0.5) & (z <= k - 0.5)).to(W.dtype)    
 
     z_ste = q + (z - z.detach()) * mask
-
-    return alpha * (q + 0.5) / k
+    return alpha / k * (z_ste + 0.5)
 
 class QuantLinear(torch.nn.Linear):
 
@@ -64,5 +63,13 @@ class QuantLinear(torch.nn.Linear):
     def init_alpha(self):
         W = self.weight.float()
     
-        a = torch.mean(W.abs(dim=0), keepdim=True) if self.bits ==1 else torch.amax(W.abs(dim=0), keepdim=True) 
+        a = W.abs().mean(dim=-1, keepdim=True) if self.bits == 1 else W.abs().amax(dim=-1, keepdim=True)
         self.alpha.copy_(a)
+
+    def quantized_weight(self):
+        W = self.weight.float()                               
+        Wq = binarize_ste(W, self.alpha) if self.bits == 1 else seq_ste(W, self.alpha, self.bits)
+        return Wq.to(self.weight.dtype)
+
+    def forward(self, x):
+        return F.linear(x, self.quantized_weight(), self.bias)
