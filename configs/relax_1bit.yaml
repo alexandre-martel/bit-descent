@@ -1,0 +1,15 @@
+run_name: relax_1bit
+model: facebook/MobileLLM-ParetoQ-125M-BF16
+bits: 1                
+relax: true
+b_start: 4.0           
+descent_frac: 0.15 
+data_path: data/fineweb_edu_100M.npy
+seq_len: 1024
+batch_size: 16
+grad_accum: 1
+lr: 5.0e-5
+max_steps: 5500
+logging_steps: 50
+seed: 0
+bf16: true

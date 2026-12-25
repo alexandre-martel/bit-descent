@@ -1,0 +1,15 @@
+run_name: smoke_relax_1bit
+model: facebook/MobileLLM-ParetoQ-125M-BF16
+bits: 1                
+relax: true
+b_start: 4.0           
+descent_frac: 0.5
+data_path: data/fineweb_edu_20M.npy
+seq_len: 1024
+batch_size: 16
+grad_accum: 1
+lr: 5.0e-5
+max_steps: 60
+logging_steps: 5
+seed: 0
+bf16: true

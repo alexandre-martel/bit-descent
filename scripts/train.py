@@ -6,6 +6,7 @@ import torch
 import yaml
 from transformers import Trainer, TrainerCallback, TrainingArguments
 
+from bitdescent.callbacks import BitScheduleCallback
 from bitdescent.data import PackedDataset
 from bitdescent.modeling import export_quantized, load_model_and_tokenizer, quantize_model
 
@@ -36,14 +37,6 @@ print("Config :", cfg)
 out = f"runs/{cfg['run_name']}"
 tokens_per_step = cfg["batch_size"] * cfg["grad_accum"] * cfg["seq_len"]
 
-# MODEL + TOKENIZER
-model, tok = load_model_and_tokenizer(cfg["model"], dtype=torch.float32, attn_implementation=cfg.get("attn"))
-print("Attention implementation :", model.config._attn_implementation)
-quantize_model(model, cfg["bits"])
-model.config.use_cache = False
-
-dataset = PackedDataset(cfg["data_path"], cfg["seq_len"])
-print(f"{len(dataset):,} blocks of {cfg['seq_len']} tokens, with around {tokens_per_step:,} tokens by step")
 
 # !! AI Generated code !! ------
 class SpeedCallback(TrainerCallback):
@@ -61,6 +54,31 @@ class SpeedCallback(TrainerCallback):
         self.t, self.step = time.time(), state.global_step
 #---------------------------------
 
+
+# MODEL + TOKENIZER
+model, tok = load_model_and_tokenizer(cfg["model"], dtype=torch.float32, attn_implementation=cfg.get("attn"))
+print("attention cfg :", model.config._attn_implementation)
+
+callbacks = [SpeedCallback()]
+
+if cfg.get("relax", False):
+
+    descent_steps = int(cfg["descent_frac"] * cfg["max_steps"])
+    quantize_model(model, cfg["b_start"], relax=True)
+    callbacks.append(BitScheduleCallback(model, cfg["b_start"], cfg["bits"], descent_steps))  
+    print(f"Relax: {cfg['b_start']} -> {cfg['bits']} bits over {descent_steps} steps, then hold")
+
+else:
+    quantize_model(model, cfg["bits"])
+
+
+
+model.config.use_cache = False
+
+dataset = PackedDataset(cfg["data_path"], cfg["seq_len"])
+print(f"{len(dataset):,} blocks of {cfg['seq_len']} tokens, with around {tokens_per_step:,} tokens by step")
+
+
 targs = TrainingArguments(
     output_dir=out,
     max_steps=cfg["max_steps"],
@@ -77,7 +95,7 @@ targs = TrainingArguments(
     seed=cfg.get("seed", 0),
     bf16=cfg.get("bf16", False),         # mixed precision: compute in bf16, weights stay fp32
 )
-trainer = Trainer(model=model, args=targs, train_dataset=dataset, callbacks=[SpeedCallback()])
+trainer = Trainer(model=model, args=targs, train_dataset=dataset, callbacks=callbacks)
 trainer.train()
 
 # SAVING
