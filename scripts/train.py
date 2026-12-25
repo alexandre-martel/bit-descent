@@ -22,17 +22,29 @@ p.add_argument("--lr", type=float, default=None)
 p.add_argument("--bf16", action="store_true", help="bf16 mixed precision (weights stay fp32)")
 p.add_argument("--attn", default=None, help="attention implementation, e.g. sdpa or eager")
 p.add_argument("--no-save", action="store_true", help="do not save/export at the end (speed tests)")
+# Overrides used by the main experiments and the ablations
+p.add_argument("--bits", type=float, default=None, help="target bit-width (end of the descent in relax mode)")
+p.add_argument("--relax", action="store_true", help="progressive bit-width descent (RelaxSEQ)")
+p.add_argument("--b-start", type=float, default=None, help="start bit-width of the descent")
+p.add_argument("--descent-frac", type=float, default=None, help="fraction of the steps used for the descent")
+p.add_argument("--seed", type=int, default=None)
+p.add_argument("--data-path", default=None)
 args = p.parse_args()
 
 cfg = yaml.safe_load(open(args.config))
 
 for key, val in [("max_steps", args.max_steps), ("run_name", args.run_name), ("seq_len", args.seq_len),
                  ("batch_size", args.batch_size), ("grad_accum", args.grad_accum), ("lr", args.lr),
-                 ("attn", args.attn)]:
+                 ("attn", args.attn), ("bits", args.bits), ("b_start", args.b_start),
+                 ("descent_frac", args.descent_frac), ("seed", args.seed), ("data_path", args.data_path)]:
     if val is not None:
         cfg[key] = val
 if args.bf16:
     cfg["bf16"] = True
+if args.relax:
+    cfg["relax"] = True
+if float(cfg["bits"]).is_integer():
+    cfg["bits"] = int(cfg["bits"])      # 1.0 -> 1, so that the ParetoQ 1-bit path (binarize_ste) is used
 print("Config :", cfg)
 out = f"runs/{cfg['run_name']}"
 tokens_per_step = cfg["batch_size"] * cfg["grad_accum"] * cfg["seq_len"]

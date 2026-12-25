@@ -11,6 +11,7 @@ dependencies = [
     "accelerate>=1.16.0",
     "datasets>=5.2.0",
     "lm-eval>=0.4.13",
+    "matplotlib>=3.11.2",
     "protobuf>=7.37.1",
     "pyyaml>=6.0.5",
     "sentencepiece>=0.2.3",
