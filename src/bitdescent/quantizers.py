@@ -1,4 +1,5 @@
 import torch
+import math
 import torch.nn.functional as F
 
 def quantize_1bit(W):
@@ -73,3 +74,9 @@ class QuantLinear(torch.nn.Linear):
 
     def forward(self, x):
         return F.linear(x, self.quantized_weight(), self.bias)
+
+# Specific au RelaxQAT
+def bit_schedule(step, b_start, b_end, descent_steps):
+    if step >= descent_steps:
+        return b_end
+    return b_start - (b_start - b_end) * math.sin((math.pi/2) * (step/descent_steps))
