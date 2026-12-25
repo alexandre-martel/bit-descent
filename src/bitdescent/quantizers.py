@@ -54,10 +54,11 @@ def seq_ste(W, alpha, bits):
 
 class QuantLinear(torch.nn.Linear):
 
-    def __init__(self, in_features, out_features, bits, bias=False, device=None, dtype=None):
+    def __init__(self, in_features, out_features, bits, bias=False, device=None, dtype=None, relax=False):
         super().__init__(in_features, out_features, bias=bias, device=device, dtype=dtype)
         
         self.bits = bits
+        self.relax = relax  
         self.alpha = torch.nn.Parameter(torch.ones(out_features, 1, device=device, dtype=torch.float32))
 
     @torch.no_grad()
@@ -68,15 +69,20 @@ class QuantLinear(torch.nn.Linear):
         self.alpha.copy_(a)
 
     def quantized_weight(self):
-        W = self.weight.float()                               
-        Wq = binarize_ste(W, self.alpha) if self.bits == 1 else seq_ste(W, self.alpha, self.bits)
+        W = self.weight.float()   
+        if self.relax:
+            Wq = seq_ste(W, self.alpha, self.bits)
+        else:                            
+            Wq = binarize_ste(W, self.alpha) if self.bits == 1 else seq_ste(W, self.alpha, self.bits)
         return Wq.to(self.weight.dtype)
 
     def forward(self, x):
         return F.linear(x, self.quantized_weight(), self.bias)
 
-# Specific au RelaxQAT
+# Specific at RelaxQAT
 def bit_schedule(step, b_start, b_end, descent_steps):
     if step >= descent_steps:
         return b_end
     return b_start - (b_start - b_end) * math.sin((math.pi/2) * (step/descent_steps))
+
+
