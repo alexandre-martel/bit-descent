@@ -11,18 +11,34 @@ from bitdescent.modeling import export_quantized, load_model_and_tokenizer, quan
 
 p = argparse.ArgumentParser()
 p.add_argument("--config", required=True)
-p.add_argument("--max-steps", type=int, default=None)  
+p.add_argument("--max-steps", type=int, default=None)
+# Optional overrides of the config (used for the speed tests and the LR sweep)
+p.add_argument("--run-name", default=None)
+p.add_argument("--seq-len", type=int, default=None)
+p.add_argument("--batch-size", type=int, default=None)
+p.add_argument("--grad-accum", type=int, default=None)
+p.add_argument("--lr", type=float, default=None)
+p.add_argument("--bf16", action="store_true", help="bf16 mixed precision (weights stay fp32)")
+p.add_argument("--attn", default=None, help="attention implementation, e.g. sdpa or eager")
+p.add_argument("--no-save", action="store_true", help="do not save/export at the end (speed tests)")
 args = p.parse_args()
 
 cfg = yaml.safe_load(open(args.config))
 
-if args.max_steps:
-    cfg["max_steps"] = args.max_steps
+for key, val in [("max_steps", args.max_steps), ("run_name", args.run_name), ("seq_len", args.seq_len),
+                 ("batch_size", args.batch_size), ("grad_accum", args.grad_accum), ("lr", args.lr),
+                 ("attn", args.attn)]:
+    if val is not None:
+        cfg[key] = val
+if args.bf16:
+    cfg["bf16"] = True
+print("Config :", cfg)
 out = f"runs/{cfg['run_name']}"
 tokens_per_step = cfg["batch_size"] * cfg["grad_accum"] * cfg["seq_len"]
 
 # MODEL + TOKENIZER
-model, tok = load_model_and_tokenizer(cfg["model"], dtype=torch.float32)
+model, tok = load_model_and_tokenizer(cfg["model"], dtype=torch.float32, attn_implementation=cfg.get("attn"))
+print("Attention implementation :", model.config._attn_implementation)
 quantize_model(model, cfg["bits"])
 model.config.use_cache = False
 
@@ -35,6 +51,8 @@ class SpeedCallback(TrainerCallback):
     def on_train_begin(self, *a, **k):
         self.t, self.step = time.time(), 0
     def on_log(self, targs, state, control, logs=None, **k):
+        if not logs or "loss" not in logs:      # final summary log: nothing to print
+            return
         dt = time.time() - self.t
         speed = (state.global_step - self.step) * tokens_per_step / max(dt, 1e-9)
         mem = torch.mps.driver_allocated_memory() / 1e9 if torch.backends.mps.is_available() else 0
@@ -57,11 +75,14 @@ targs = TrainingArguments(
     report_to="none",
     dataloader_pin_memory=False,        
     seed=cfg.get("seed", 0),
+    bf16=cfg.get("bf16", False),         # mixed precision: compute in bf16, weights stay fp32
 )
 trainer = Trainer(model=model, args=targs, train_dataset=dataset, callbacks=[SpeedCallback()])
 trainer.train()
 
 # SAVING
+if args.no_save:
+    raise SystemExit("--no-save : nothing saved")
 json.dump(trainer.state.log_history, open(f"{out}/log_history.json", "w"), indent=1)  
 torch.save(model.state_dict(), f"{out}/latent_state.pt")       
 export_quantized(model)

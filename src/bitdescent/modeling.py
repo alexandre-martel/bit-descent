@@ -7,12 +7,13 @@ from bitdescent.quantizers import quantize_1bit, quantize_seq,QuantLinear
 def get_device():
     return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
 
-def load_model_and_tokenizer(model_id, dtype=torch.bfloat16, device=None):
+def load_model_and_tokenizer(model_id, dtype=torch.bfloat16, device=None, attn_implementation=None):
     device = device or get_device()
     tokenizer = AutoTokenizer.from_pretrained(model_id, use_fast=False)
     tokenizer.add_special_tokens({"bos_token": "<s>", "eos_token": "</s>", "unk_token": "<unk>"})
     
-    model = AutoModelForCausalLM.from_pretrained(model_id, trust_remote_code=True, dtype=dtype).to(device)
+    extra = {"attn_implementation": attn_implementation} if attn_implementation else {}
+    model = AutoModelForCausalLM.from_pretrained(model_id, trust_remote_code=True, dtype=dtype, **extra).to(device)
     model.eval()
 
 
@@ -24,7 +25,7 @@ def quantize_model_direct(model, bits):
     n = 0
     for name, module in model.named_modules():
         
-        if not isinstance(module, torch.nn.Linear) or "lm_head" in name:
+        if not isinstance(module, torch.nn.Linear) or isinstance(module, QuantLinear) or "lm_head" in name:
             continue
 
         W = module.weight.data.float()                 
@@ -74,7 +75,7 @@ def export_quantized(model):
         l = nn.Linear(qin.in_features, qin.out_features, bias=qin.bias is not None, device=qin.weight.device, dtype=qin.weight.dtype)
         
         with torch.no_grad():
-            l.weight.copy_(qin.weight)
+            l.weight.copy_(qin.quantized_weight())   # the QUANTIZED weights, not the latent ones
             if qin.bias is not None:
                 l.bias.copy_(qin.bias)
 
