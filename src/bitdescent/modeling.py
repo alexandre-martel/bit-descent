@@ -37,7 +37,7 @@ def quantize_model_direct(model, bits):
 
     return model
 
-def quantize_model(model, bits):
+def quantize_model(model, bits, relax=False):
     """Replace every Linear (except lm_head) with a QuantLinear"""
     
     targets = [(name, m) for name, m in model.named_modules() if isinstance(m, torch.nn.Linear) and not isinstance(m, QuantLinear) and "lm_head" not in name]
@@ -47,7 +47,7 @@ def quantize_model(model, bits):
         parent_name, _, child_name = name.rpartition(".")
         parent = model.get_submodule(parent_name)
 
-        q = QuantLinear(lin.in_features, lin.out_features, bits, bias=lin.bias is not None, device=lin.weight.device, dtype=lin.weight.dtype)
+        q = QuantLinear(lin.in_features, lin.out_features, bits, bias=lin.bias is not None, device=lin.weight.device, dtype=lin.weight.dtype, relax=relax)
         
         with torch.no_grad():
             q.weight.copy_(lin.weight)

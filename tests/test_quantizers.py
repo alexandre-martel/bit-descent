@@ -1,5 +1,6 @@
 import torch
-from bitdescent.quantizers import binarize_ste, seq_ste, QuantLinear, quantize_1bit, quantize_seq
+import math
+from bitdescent.quantizers import binarize_ste, seq_ste, QuantLinear, quantize_1bit, quantize_seq, bit_schedule
 
 
 W = torch.tensor([[0.9, -0.3, 0.1],
@@ -69,3 +70,36 @@ def test_quantlinear_gradients_flow():
     layer(torch.randn(4, 16)).sum().backward()
     assert layer.weight.grad is not None and layer.weight.grad.abs().sum() > 0
     assert layer.alpha.grad is not None and layer.alpha.grad.abs().sum() > 0
+
+
+def test_seq_ste_fractional_bits():
+    """Table for 0.9 weight (alpha = 1)"""
+    w, a = torch.tensor([[0.9]]), torch.tensor([[1.0]])
+    for b, expected in [(3, 0.875), (2.5, 0.8232), (2, 0.75), (1.5, 0.6464), (1, 0.5)]:
+        assert abs(seq_ste(w, a, b).item() - expected) < 1e-3, b
+
+def test_bit_schedule():
+    assert bit_schedule(0, 4.0, 1.0, 1000) == 4.0
+    assert abs(bit_schedule(500, 4.0, 1.0, 1000) - (4 - 3 * math.sin(math.pi / 4))) < 1e-9   # ≈ 1.879
+    assert bit_schedule(1000, 4.0, 1.0, 1000) == 1.0
+    assert bit_schedule(5000, 4.0, 1.0, 1000) == 1.0
+    values = [bit_schedule(t, 4.0, 1.0, 1000) for t in range(0, 1001, 50)]
+    assert all(x >= y for x, y in zip(values, values[1:]))       # never goes back up
+
+def test_relax_1bit_is_binary_half_alpha():
+    layer = QuantLinear(64, 32, bits=4.0, relax=True)
+    layer.init_alpha()
+    layer.bits = 1.0
+    Wq = layer.quantized_weight()
+    for i in range(32):
+        assert Wq[i].unique().numel() <= 2
+        assert torch.allclose(Wq[i].abs(), layer.alpha[i] / 2)    # ±alpha/2, no jump to ±alpha
+
+def test_relax_no_jump_near_integer_bits():
+    #A small change of bits must give a tiny change of weights (the whole point of RelaxSEQ)
+    layer = QuantLinear(256, 128, bits=2.01, relax=True)
+    layer.init_alpha()
+    w1 = layer.quantized_weight().detach()
+    layer.bits = 2.0
+    w2 = layer.quantized_weight().detach()
+    assert (w1 - w2).abs().mean() < 0.01 * layer.alpha.mean()
