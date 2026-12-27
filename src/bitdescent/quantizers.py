@@ -32,7 +32,7 @@ def binarize_ste(W, alpha):
     Backward grad vs W : grad * 1[abs(W) <= alpha]
     Backward grad vs alpha : sum grad * sign(W)
     """
-    s = torch.where(W >= 0, 1.0, -1.0).to(W.dtype)   # une comparaison n'a pas de gradient : s est constant
+    s = torch.where(W >= 0, 1.0, -1.0).to(W.dtype)   
     mask = (W.abs() <= alpha).to(W.dtype)
 
     return alpha * s + (W - W.detach())* mask

@@ -9,6 +9,7 @@ from transformers import Trainer, TrainerCallback, TrainingArguments
 from bitdescent.callbacks import BitScheduleCallback
 from bitdescent.data import PackedDataset
 from bitdescent.modeling import export_quantized, load_model_and_tokenizer, quantize_model
+from bitdescent.quantizers import QuantLinear
 
 p = argparse.ArgumentParser()
 p.add_argument("--config", required=True)
@@ -29,9 +30,21 @@ p.add_argument("--b-start", type=float, default=None, help="start bit-width of t
 p.add_argument("--descent-frac", type=float, default=None, help="fraction of the steps used for the descent")
 p.add_argument("--seed", type=int, default=None)
 p.add_argument("--data-path", default=None)
+p.add_argument("--alpha-reset", action="store_true", help="relax: reset alpha to the 1-bit optimum at the end of the descent")
+p.add_argument("--alpha-lr-mult", type=float, default=None,
+               help="learning rate of alpha = lr * this factor (default 1: same as the weights)")
+p.add_argument("--alpha-init-1bit", action="store_true",
+               help="relax: initialise alpha at the 1-bit optimum (2*mean|W|) from the start, instead of max|W|")
 args = p.parse_args()
 
 cfg = yaml.safe_load(open(args.config))
+
+if args.alpha_reset:
+    cfg["alpha_reset"] = True
+if args.alpha_init_1bit:
+    cfg["alpha_init_1bit"] = True
+if args.alpha_lr_mult is not None:
+    cfg["alpha_lr_mult"] = args.alpha_lr_mult
 
 for key, val in [("max_steps", args.max_steps), ("run_name", args.run_name), ("seq_len", args.seq_len),
                  ("batch_size", args.batch_size), ("grad_accum", args.grad_accum), ("lr", args.lr),
@@ -77,7 +90,14 @@ if cfg.get("relax", False):
 
     descent_steps = int(cfg["descent_frac"] * cfg["max_steps"])
     quantize_model(model, cfg["b_start"], relax=True)
-    callbacks.append(BitScheduleCallback(model, cfg["b_start"], cfg["bits"], descent_steps))  
+    if cfg.get("alpha_init_1bit", False):
+        # alpha such that the final 1-bit weights (±alpha/2) start at the optimum ±mean|W| per row
+        with torch.no_grad():
+            for m in model.modules():
+                if isinstance(m, QuantLinear):
+                    m.alpha.copy_(2 * m.weight.float().abs().mean(dim=-1, keepdim=True))
+        print("alpha initialised at the 1-bit optimum (2 * mean|W|)")
+    callbacks.append(BitScheduleCallback(model, cfg["b_start"], cfg["bits"], descent_steps, alpha_reset=cfg.get("alpha_reset", False)))
     print(f"Relax: {cfg['b_start']} -> {cfg['bits']} bits over {descent_steps} steps, then hold")
 
 else:
@@ -107,7 +127,21 @@ targs = TrainingArguments(
     seed=cfg.get("seed", 0),
     bf16=cfg.get("bf16", False),         # mixed precision: compute in bf16, weights stay fp32
 )
-trainer = Trainer(model=model, args=targs, train_dataset=dataset, callbacks=callbacks)
+# Optimizer: by default the Trainer builds its own AdamW. With alpha_lr_mult != 1,
+# we build AdamW ourselves with a separate learning rate for the alpha parameters.
+optimizers = (None, None)
+alpha_lr_mult = cfg.get("alpha_lr_mult", 1.0)
+if alpha_lr_mult != 1.0:
+    alpha_params = [p for n, p in model.named_parameters() if n.endswith(".alpha")]
+    other_params = [p for n, p in model.named_parameters() if not n.endswith(".alpha")]
+    opt = torch.optim.AdamW([{"params": other_params, "lr": cfg["lr"]},
+                             {"params": alpha_params, "lr": cfg["lr"] * alpha_lr_mult}],
+                            lr=cfg["lr"], weight_decay=0.0)
+    optimizers = (opt, None)            # None: the Trainer still builds the cosine schedule (both groups)
+    print(f"alpha learning rate = {cfg['lr'] * alpha_lr_mult:.1e} ({alpha_lr_mult}x), "
+          f"{len(alpha_params)} alpha tensors")
+
+trainer = Trainer(model=model, args=targs, train_dataset=dataset, callbacks=callbacks, optimizers=optimizers)
 trainer.train()
 
 # SAVING
