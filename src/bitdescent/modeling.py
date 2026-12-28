@@ -4,11 +4,26 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from bitdescent.quantizers import quantize_paretoq, QuantLinear
 
 
-def get_device():
-    return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
+def get_device(device=None):
+    if device is None:
+        return torch.device("mps" if torch.backends.mps.is_available() else "cpu")
+
+    requested = torch.device(device)
+    if requested.type == "cuda":
+        if not torch.cuda.is_available():
+            raise RuntimeError("CUDA was requested, but no CUDA-enabled PyTorch device is available.")
+        if requested.index is not None and requested.index >= torch.cuda.device_count():
+            raise ValueError(f"CUDA device index {requested.index} is not available.")
+    elif requested.type == "mps":
+        if not torch.backends.mps.is_available():
+            raise RuntimeError("MPS was requested, but it is not available on this system.")
+    elif requested.type != "cpu":
+        raise ValueError(f"Unsupported device '{requested}'. Choose cpu, mps, or cuda.")
+
+    return requested
 
 def load_model_and_tokenizer(model_id, dtype=torch.bfloat16, device=None, attn_implementation=None):
-    device = device or get_device()
+    device = get_device(device)
     tokenizer = AutoTokenizer.from_pretrained(model_id, use_fast=False)
     tokenizer.add_special_tokens({"bos_token": "<s>", "eos_token": "</s>", "unk_token": "<unk>"})
     

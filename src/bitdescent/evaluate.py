@@ -12,7 +12,8 @@ TASKS = ["arc_easy", "arc_challenge", "boolq", "piqa", "social_iqa","hellaswag",
 COLUMNS = ["date", "run", "model", "dtype", "add_bos", "bits", "method", "seq_len", "ppl_wikitext2", *TASKS, "avg", *[f"{t}_acc" for t in TASKS], *[f"{t}_acc_norm" for t in TASKS]]
 
 def zero_shot(model, tokenizer, tasks=TASKS, limit=None, batch_size=16, metric="acc_norm"):
-    lm = HFLM(pretrained=model, tokenizer=tokenizer, batch_size=batch_size, device="mps")
+    device = str(next(model.parameters()).device)
+    lm = HFLM(pretrained=model, tokenizer=tokenizer, batch_size=batch_size, device=device)
     res = simple_evaluate(model=lm, tasks=tasks, limit=limit)
 
     scores = {}

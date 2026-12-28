@@ -1,21 +1,21 @@
+import argparse
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from bitdescent.modeling import load_model_and_tokenizer
 
 MODEL_ID = "facebook/MobileLLM-ParetoQ-125M-BF16"
 
-tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, use_fast=False)
-tokenizer.add_special_tokens({"bos_token": "<s>", "eos_token": "</s>", "unk_token": "<unk>"})
+p = argparse.ArgumentParser()
+p.add_argument("--device", default=None, help="device to use: cpu, mps, cuda, or cuda:N (default: mps if available, else cpu)")
+args = p.parse_args()
 
+dtype = torch.bfloat16
+model, tokenizer = load_model_and_tokenizer(MODEL_ID, dtype=dtype, device=args.device)
 ids = tokenizer("The capital of France is")["input_ids"]
 print("ids    :", ids)
 print("tokens :", tokenizer.convert_ids_to_tokens(ids))
 print("vocab  :", len(tokenizer))
 
-device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
-dtype = torch.bfloat16  
-
-model = AutoModelForCausalLM.from_pretrained(MODEL_ID, trust_remote_code=True, dtype=dtype).to(device)
-model.eval()
+device = next(model.parameters()).device
 
 print(model.config)
 n_params = sum(p.numel() for p in model.parameters())

@@ -5,6 +5,7 @@ from bitdescent.evaluate import perplexity, zero_shot, save_results
 
 p = argparse.ArgumentParser()
 p.add_argument("--model", default="facebook/MobileLLM-ParetoQ-125M-BF16")
+p.add_argument("--device", default=None, help="device to use: cpu, mps, cuda, or cuda:N (default: mps if available, else cpu)")
 p.add_argument("--run", required=True)                
 p.add_argument("--bits", default="16")
 p.add_argument("--method", default="bf16")
@@ -18,7 +19,7 @@ p.add_argument("--qat-bits", type=int, default=None)
 args = p.parse_args()
 
 dtype = torch.float32 if args.dtype == "fp32" else torch.bfloat16
-model, tokenizer = load_model_and_tokenizer(args.model, dtype=dtype)
+model, tokenizer = load_model_and_tokenizer(args.model, dtype=dtype, device=args.device)
 
 if args.qat_bits is not None:
     from bitdescent.modeling import quantize_model

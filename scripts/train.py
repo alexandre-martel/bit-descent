@@ -8,11 +8,12 @@ from transformers import Trainer, TrainerCallback, TrainingArguments
 
 from bitdescent.callbacks import BitScheduleCallback
 from bitdescent.data import PackedDataset
-from bitdescent.modeling import export_quantized, load_model_and_tokenizer, quantize_model
+from bitdescent.modeling import export_quantized, get_device, load_model_and_tokenizer, quantize_model
 from bitdescent.quantizers import QuantLinear
 
 p = argparse.ArgumentParser()
 p.add_argument("--config", required=True)
+p.add_argument("--device", default=None, help="device to use: cpu, mps, cuda, or cuda:N (default: mps if available, else cpu)")
 p.add_argument("--max-steps", type=int, default=None)
 # Optional overrides of the config (used for the speed tests and the LR sweep)
 p.add_argument("--run-name", default=None)
@@ -61,11 +62,16 @@ if float(cfg["bits"]).is_integer():
 print("Config :", cfg)
 out = f"runs/{cfg['run_name']}"
 tokens_per_step = cfg["batch_size"] * cfg["grad_accum"] * cfg["seq_len"]
+device = get_device(args.device)
+if device.type == "cuda":
+    torch.cuda.set_device(device)
 
 
 # !! AI Generated code !! ------
 class SpeedCallback(TrainerCallback):
-    
+    def __init__(self, device):
+        self.device = device
+
     def on_train_begin(self, *a, **k):
         self.t, self.step = time.time(), 0
     def on_log(self, targs, state, control, logs=None, **k):
@@ -73,18 +79,25 @@ class SpeedCallback(TrainerCallback):
             return
         dt = time.time() - self.t
         speed = (state.global_step - self.step) * tokens_per_step / max(dt, 1e-9)
-        mem = torch.mps.driver_allocated_memory() / 1e9 if torch.backends.mps.is_available() else 0
+        if self.device.type == "cuda":
+            mem = torch.cuda.memory_allocated(self.device) / 1e9
+        elif self.device.type == "mps":
+            mem = torch.mps.driver_allocated_memory() / 1e9
+        else:
+            mem = 0
         print(f"step {state.global_step} | loss {logs.get('loss', float('nan')):.3f} | "
-              f"{speed:,.0f} tokens/s | GPU Memory {mem:.1f} Go")
+              f"{speed:,.0f} tokens/s | GPU Memory {mem:.1f} GB")
         self.t, self.step = time.time(), state.global_step
 #---------------------------------
 
 
 # MODEL + TOKENIZER
-model, tok = load_model_and_tokenizer(cfg["model"], dtype=torch.float32, attn_implementation=cfg.get("attn"))
+model, tok = load_model_and_tokenizer(
+    cfg["model"], dtype=torch.float32, device=device, attn_implementation=cfg.get("attn")
+)
 print("attention cfg :", model.config._attn_implementation)
 
-callbacks = [SpeedCallback()]
+callbacks = [SpeedCallback(device)]
 
 if cfg.get("relax", False):
 
@@ -126,6 +139,7 @@ targs = TrainingArguments(
     dataloader_pin_memory=False,        
     seed=cfg.get("seed", 0),
     bf16=cfg.get("bf16", False),         # mixed precision: compute in bf16, weights stay fp32
+    use_cpu=device.type == "cpu",
 )
 # Optimizer: by default the Trainer builds its own AdamW. With alpha_lr_mult != 1,
 # we build AdamW ourselves with a separate learning rate for the alpha parameters.
