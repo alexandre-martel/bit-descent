@@ -24,6 +24,43 @@ def quantize_seq(W, bits):
 
     return alpha * (q + 0.5) / k
 
+
+def _paretoq_scale(W, bits):
+    if bits == 1:
+        return W.abs().mean(dim=-1, keepdim=True)
+    if math.isclose(float(bits), 1.58, abs_tol=0.01) or bits == 2:
+        return W.abs().amax(dim=-1, keepdim=True)
+    if bits in (3, 4):
+        positive_limit = 2 ** (bits - 1) - 1
+        return W.abs().amax(dim=-1, keepdim=True) / positive_limit
+    return W.abs().amax(dim=-1, keepdim=True)
+
+
+def quantize_paretoq(W, bits, alpha=None):
+    """Apply the fixed-bit ParetoQ forward quantization rule."""
+    alpha = _paretoq_scale(W, bits) if alpha is None else alpha
+    alpha = alpha.clamp(min=1e-8)
+    normalized = W / alpha
+
+    if bits == 1:
+        return alpha * torch.where(W >= 0, 1.0, -1.0).to(W.dtype)
+    if math.isclose(float(bits), 1.58, abs_tol=0.01):
+        k = 3
+        q = torch.round(normalized.clamp(-1, 1) * (k / 2) - 0.5)
+        return alpha * (q + 0.5) / k * 2
+    if bits == 2:
+        k = 2 ** (bits - 1)
+        q = torch.round(normalized.clamp(-1, 1) * k - 0.5).clamp(-k, k - 1)
+        return alpha * (q + 0.5) / k
+    if bits in (3, 4):
+        n = -(2 ** (bits - 1))
+        p = 2 ** (bits - 1) - 1
+        return alpha * torch.round(normalized.clamp(n, p))
+    k = 2 ** (bits - 1)
+    q = torch.round(normalized * k - 0.5).clamp(-k, k - 1)
+    return alpha * (q + 0.5) / k
+
+
 # Function including Backward
 
 def binarize_ste(W, alpha):
@@ -33,7 +70,7 @@ def binarize_ste(W, alpha):
     Backward grad vs alpha : sum grad * sign(W)
     """
     s = torch.where(W >= 0, 1.0, -1.0).to(W.dtype)   
-    mask = (W.abs() <= alpha).to(W.dtype)
+    mask = (W.abs() < alpha).to(W.dtype)
 
     return alpha * s + (W - W.detach())* mask
 
@@ -52,6 +89,36 @@ def seq_ste(W, alpha, bits):
     z_ste = q + (z - z.detach()) * mask
     return alpha / k * (z_ste + 0.5)
 
+
+def paretoq_ste(W, alpha, bits):
+    """ParetoQ QDQ forward values with its bit-specific STE gradients."""
+    alpha = alpha.clamp(min=1e-5)
+    normalized = W / alpha
+
+    if bits == 1:
+        return binarize_ste(W, alpha)
+
+    if math.isclose(float(bits), 1.58, abs_tol=0.01):
+        k = 3
+        clipped = normalized.clamp(-1, 1)
+        q = torch.round(clipped * (k / 2) - 0.5)
+        qdq_normalized = (q + 0.5) / k * 2
+        mask = (normalized.abs() < 1).to(W.dtype)
+    elif bits == 2:
+        return seq_ste(W, alpha, bits)
+    elif bits in (3, 4):
+        n = -(2 ** (bits - 1))
+        p = 2 ** (bits - 1) - 1
+        qdq_normalized = torch.round(normalized.clamp(n, p))
+        mask = ((normalized > n) & (normalized < p)).to(W.dtype)
+    else:
+        return seq_ste(W, alpha, bits)
+
+    qdq_normalized = qdq_normalized.detach()
+    normalized_ste = qdq_normalized + (normalized - normalized.detach()) * mask
+    return alpha * normalized_ste
+
+
 class QuantLinear(torch.nn.Linear):
 
     def __init__(self, in_features, out_features, bits, bias=False, device=None, dtype=None, relax=False):
@@ -64,16 +131,18 @@ class QuantLinear(torch.nn.Linear):
     @torch.no_grad()
     def init_alpha(self):
         W = self.weight.float()
-    
-        a = W.abs().mean(dim=-1, keepdim=True) if self.bits == 1 else W.abs().amax(dim=-1, keepdim=True)
+        if self.relax:
+            a = W.abs().mean(dim=-1, keepdim=True) if self.bits == 1 else W.abs().amax(dim=-1, keepdim=True)
+        else:
+            a = _paretoq_scale(W, self.bits)
         self.alpha.copy_(a)
 
     def quantized_weight(self):
         W = self.weight.float()   
         if self.relax:
             Wq = seq_ste(W, self.alpha, self.bits)
-        else:                            
-            Wq = binarize_ste(W, self.alpha) if self.bits == 1 else seq_ste(W, self.alpha, self.bits)
+        else:
+            Wq = paretoq_ste(W, self.alpha, self.bits)
         return Wq.to(self.weight.dtype)
 
     def forward(self, x):

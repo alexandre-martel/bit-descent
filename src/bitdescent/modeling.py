@@ -1,7 +1,7 @@
 import torch
 import torch.nn as nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
-from bitdescent.quantizers import quantize_1bit, quantize_seq,QuantLinear
+from bitdescent.quantizers import quantize_paretoq, QuantLinear
 
 
 def get_device():
@@ -28,8 +28,8 @@ def quantize_model_direct(model, bits):
         if not isinstance(module, torch.nn.Linear) or isinstance(module, QuantLinear) or "lm_head" in name:
             continue
 
-        W = module.weight.data.float()                 
-        Wq = quantize_1bit(W) if bits == 1 else quantize_seq(W, bits=bits)
+        W = module.weight.data.float()
+        Wq = quantize_paretoq(W, bits)
         module.weight.data.copy_(Wq.to(module.weight.dtype)) 
         n += 1
 
