@@ -1,6 +1,15 @@
 import torch
 import math
-from bitdescent.quantizers import binarize_ste, seq_ste, QuantLinear, quantize_1bit, quantize_seq, bit_schedule
+from bitdescent.quantizers import (
+    binarize_ste,
+    paretoq_ste,
+    quantize_1bit,
+    quantize_paretoq,
+    quantize_seq,
+    seq_ste,
+    QuantLinear,
+    bit_schedule,
+)
 
 
 W = torch.tensor([[0.9, -0.3, 0.1],
@@ -32,6 +41,45 @@ def test_2bit_four_values_per_row():
     for row in Q:
         assert row.unique().numel() <= 4
 
+
+def test_paretoq_forward_2bit_matches_paper_levels():
+    W = torch.tensor([[-1.0, -0.5, 0.0, 0.5, 1.0]])
+    alpha = torch.ones((1, 1))
+    expected = torch.tensor([[-0.75, -0.75, 0.25, 0.25, 0.75]])
+    assert torch.allclose(quantize_paretoq(W, 2, alpha), expected)
+
+
+def test_paretoq_forward_3bit_uses_integer_code_range():
+    W = torch.tensor([[-4.0, -1.4, 0.2, 3.8, 5.0]])
+    alpha = torch.ones((1, 1))
+    expected = torch.tensor([[-4.0, -1.0, 0.0, 3.0, 3.0]])
+    assert torch.allclose(quantize_paretoq(W, 3, alpha), expected)
+
+
+def test_paretoq_ste_3bit_clips_weight_and_alpha_gradients():
+    W = torch.tensor([[-4.5, -1.25, 0.25, 2.5, 3.5]], requires_grad=True)
+    alpha = torch.ones((1, 1), requires_grad=True)
+    paretoq_ste(W, alpha, 3).sum().backward()
+    assert torch.equal(W.grad, torch.tensor([[0.0, 1.0, 1.0, 1.0, 0.0]]))
+    assert torch.allclose(alpha.grad, torch.tensor([[-1.5]]))
+
+
+def test_paretoq_ste_2bit_clips_weight_and_alpha_gradients():
+    W = torch.tensor([[-1.2, -0.25, 0.3, 1.2]], requires_grad=True)
+    alpha = torch.ones((1, 1), requires_grad=True)
+    paretoq_ste(W, alpha, 2).sum().backward()
+    assert torch.equal(W.grad, torch.tensor([[0.0, 1.0, 1.0, 0.0]]))
+    assert torch.allclose(alpha.grad, torch.tensor([[-0.05]]))
+
+
+def test_paretoq_ste_158bit_uses_k3():
+    W = torch.tensor([[-0.75, -0.25, 0.25, 0.75]])
+    alpha = torch.ones((1, 1))
+    expected = torch.tensor([[-1.0, -1.0 / 3, 1.0 / 3, 1.0]])
+    assert torch.allclose(paretoq_ste(W, alpha, 1.58), expected)
+    assert torch.allclose(quantize_paretoq(W, 1.58, alpha), expected)
+
+
 # !! AI Generated tests !!
 def test_binarize_ste_values_and_gradients():
     W = torch.tensor([[0.9, -0.3, 0.1]], requires_grad=True)
@@ -53,10 +101,14 @@ def test_seq_ste_values_and_gradients():
     assert torch.allclose(alpha.grad, torch.tensor([[0.6667]]), atol=1e-4)   # 0,75 - 0,1667 + 0,0833
 
 def test_quantlinear_matches_direct():
-    for bits, direct in [(1, quantize_1bit), (2, lambda W: quantize_seq(W, 2))]:
+    for bits in (1, 2, 3, 4):
         layer = QuantLinear(16, 8, bits)
         layer.init_alpha()
-        assert torch.allclose(layer.quantized_weight(), direct(layer.weight.data), atol=1e-6)
+        assert torch.allclose(
+            layer.quantized_weight(),
+            quantize_paretoq(layer.weight.data.float(), bits),
+            atol=1e-6,
+        )
 
 def test_quantlinear_1bit_two_values_per_row():
     layer = QuantLinear(128, 64, 1)

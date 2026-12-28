@@ -9,7 +9,6 @@ from huggingface_hub import hf_hub_download, list_repo_files
 # But we do not have many info about them (bf16 ? compressed ? latent weights ? ....)
 # So we should check ourselves inside :
 
-
 REPO = sys.argv[1] if len(sys.argv) > 1 else "facebook/MobileLLM-ParetoQ-125M-1-bit"
 
 files = list_repo_files(REPO)
