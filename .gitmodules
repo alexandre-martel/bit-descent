@@ -1,3 +1,6 @@
 [submodule "third_party/ParetoQ"]
 	path = third_party/ParetoQ
 	url = https://github.com/facebookresearch/ParetoQ
+[submodule "third_party/NanoQuant"]
+	path = third_party/NanoQuant
+	url = https://github.com/SamsungLabs/NanoQuant
