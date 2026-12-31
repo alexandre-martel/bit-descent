@@ -1,3 +1,6 @@
+# !! This script is AI generated !!
+# The goal was to adapt NanoQuant to our framework
+
 import argparse
 import gc
 import json
@@ -27,6 +30,12 @@ def _linear_cross_entropy(embs, classifier, labels, shift=0):
         labels = labels[:, shift:]
     return F.cross_entropy(logits.reshape(-1, logits.size(-1)), labels.reshape(-1))
 
+
+# Recent PyTorch removed TorchScript: make the two decorators/helpers used by NanoQuant no-ops
+if not hasattr(torch.jit, "script"):
+    torch.jit.script = lambda fn: fn
+if not hasattr(torch.jit, "is_scripting"):
+    torch.jit.is_scripting = lambda: False
 
 sys.modules["cut_cross_entropy"] = types.SimpleNamespace(linear_cross_entropy=_linear_cross_entropy)
 if "loguru" not in sys.modules:
