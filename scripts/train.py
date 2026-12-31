@@ -22,6 +22,7 @@ p.add_argument("--batch-size", type=int, default=None)
 p.add_argument("--grad-accum", type=int, default=None)
 p.add_argument("--lr", type=float, default=None)
 p.add_argument("--bf16", action="store_true", help="bf16 mixed precision (weights stay fp32)")
+p.add_argument("--fp16", action="store_true", help="fp16 mixed precision, for GPUs without bf16 (T4, P100)")
 p.add_argument("--attn", default=None, help="attention implementation, e.g. sdpa or eager")
 p.add_argument("--no-save", action="store_true", help="do not save/export at the end (speed tests)")
 # Overrides used by the main experiments and the ablations
@@ -55,6 +56,8 @@ for key, val in [("max_steps", args.max_steps), ("run_name", args.run_name), ("s
         cfg[key] = val
 if args.bf16:
     cfg["bf16"] = True
+if args.fp16:
+    cfg["fp16"], cfg["bf16"] = True, False
 if args.relax:
     cfg["relax"] = True
 if float(cfg["bits"]).is_integer():
@@ -139,6 +142,7 @@ targs = TrainingArguments(
     dataloader_pin_memory=False,        
     seed=cfg.get("seed", 0),
     bf16=cfg.get("bf16", False),         # mixed precision: compute in bf16, weights stay fp32
+    fp16=cfg.get("fp16", False),         # fp16 mixed precision + loss scaling, for T4/P100
     use_cpu=device.type == "cpu",
 )
 # Optimizer: by default the Trainer builds its own AdamW. With alpha_lr_mult != 1,
