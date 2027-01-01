@@ -30,4 +30,5 @@ class BitScheduleCallback(TrainerCallback):
     def on_log(self, args, state, control, logs=None, **k):
         if logs and "loss" in logs:
             print(f"    bits = {self.bits:.3f}")
+            
 

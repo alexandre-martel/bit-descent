@@ -23,7 +23,7 @@ model, tokenizer = load_model_and_tokenizer(args.model, dtype=dtype)
 if args.qat_bits is not None:
     from bitdescent.modeling import quantize_model
     quantize_model(model, args.qat_bits)
-    
+
 if args.direct_bits is not None:
     from bitdescent.modeling import quantize_model_direct
     quantize_model_direct(model, args.direct_bits)
@@ -39,5 +39,3 @@ if not args.no_zeroshot:
     print(row)
 
 save_results(row)
-
-# Execute replacing "xx", for an eval against reference : uv run python scripts/eval.py --model "model" --run "name" --method bf16 --bits 16 --dtype bf16 --seq-len 2048
